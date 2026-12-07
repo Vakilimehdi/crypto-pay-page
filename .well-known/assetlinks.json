@@ -1,0 +1,1 @@
+[{"relation": ["delegate_permission/common.handle_all_urls"], "target": {"namespace": "android_app", "package_name": "app.netlify.digi_market_shop.twa", "sha256_cert_fingerprints": ["25:E0:FC:C5:BA:A8:C2:41:38:E5:E9:2F:BF:C2:49:E1:B0:CE:EC:0E:14:C3:7D:A4:20:00:7F:32:48:28:5A:30"]}}]
