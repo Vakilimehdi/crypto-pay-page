@@ -5,15 +5,15 @@
   "display": "standalone",
   "icons": [
     {
-      "src": "icon.svg",
+      "src": "f6c50a26-4b2d-4a48-957d-e2a5137635ef.png",
       "sizes": "192x192",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "icon.svg",
+      "src": "b11cc9b0-ec22-4f9f-9300-e0832540ea3b.png",
       "sizes": "512x512",
-      "type": "image/svg+xml",
+      "type": "image/png",
       "purpose": "any"
     },
     {
@@ -29,5 +29,6 @@
   "scope": ".",
   "short_name": "amoozesh-hashtom",
   "start_url": ".",
-  "theme_color": "#153d36"
+  "theme_color": "#153d36",
+  "id": "https://digi-market-shop.netlify.app/hashtom/"
 }
