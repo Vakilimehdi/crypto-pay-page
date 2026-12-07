@@ -1,5 +1,5 @@
-const CACHE = "hamrah-hashtom-v9";
-const FILES = ["./", "index.html", "manifest.webmanifest", "icon.svg"];
+const CACHE = "hamrah-hashtom-v9b";
+const FILES = ["./", "index.html", "manifest.json", "icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
