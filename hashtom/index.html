@@ -59,6 +59,17 @@
   <div class="report-modal" id="reportModal" role="dialog" aria-modal="true" aria-labelledby="reportTitle">
     <section class="report-sheet" id="reportSheet"></section>
   </div>
+  <div class="report-modal" id="dialogModal" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+    <section class="report-sheet" style="max-width:440px">
+      <h2 id="dialogTitle"></h2>
+      <p id="dialogMessage" style="line-height:1.9;color:#53645d"></p>
+      <input class="short-answer" id="dialogInput" type="text" style="display:none;min-height:48px">
+      <div class="report-actions" style="margin-top:14px">
+        <button class="btn btn-primary" id="dialogOk" type="button">تأیید</button>
+        <button class="btn btn-soft" id="dialogCancel" type="button">لغو</button>
+      </div>
+    </section>
+  </div>
 
   <script>
     "use strict";
@@ -1006,9 +1017,12 @@
     Object.values(subjects).forEach(subject => subject.units.forEach(unit => {
       if (extraPoints[unit.id]) unit.points.push(...extraPoints[unit.id]);
     }));
+    function dateKey(d) {
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
     function todayKey(offsetDays = 0) {
       const d = new Date(); d.setDate(d.getDate() - offsetDays);
-      return d.toISOString().slice(0, 10);
+      return dateKey(d);
     }
     function logDaily(profile, patch) {
       if (!profile.dailyLog || typeof profile.dailyLog !== "object") profile.dailyLog = {};
@@ -1178,6 +1192,8 @@
           payam:[...new Set(attempts.filter(a => a.kind === "lesson" && a.subject === "payam").map(a => a.unitId))],
           quran:[...new Set(attempts.filter(a => a.kind === "lesson" && a.subject === "quran").map(a => a.unitId))]
         };
+        if (!Array.isArray(completedUnits.science)) completedUnits.science = [];
+        if (!Array.isArray(completedUnits.arabic)) completedUnits.arabic = [];
         if (!Array.isArray(completedUnits.math)) completedUnits.math = [];
         if (!Array.isArray(completedUnits.english)) completedUnits.english = [];
         if (!Array.isArray(completedUnits.persian)) completedUnits.persian = [];
@@ -1208,14 +1224,14 @@
       }
       return { version: BACKUP_VERSION, activeProfileId, profiles, subject, unitId };
     }
-    function saveState() {
+    function saveState(silent = false) {
       if (storageBlocked) {
         setStatus("ذخیره‌سازی به‌دلیل خطای داده‌های قبلی متوقف است؛ ابتدا یک پشتیبان معتبر بازیابی کنید.", true);
         return false;
       }
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-        setStatus("تغییرات روی همین دستگاه ذخیره شد.");
+        if (!silent) setStatus("تغییرات روی همین دستگاه ذخیره شد.");
         return true;
       } catch (error) {
         storageBlocked = true;
@@ -1231,6 +1247,33 @@
     }
     function escapeHTML(value) {
       return String(value).replace(/[&<>"']/g, ch => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" })[ch]);
+    }
+    // In-page dialog (replaces window.prompt/window.confirm, which do nothing
+    // inside the app's WebView). Returns the typed text, true/false, or null.
+    let dialogResolve = null;
+    let dialogInputMode = false;
+    function closeDialog(value) {
+      document.getElementById("dialogModal").classList.remove("open");
+      if (dialogResolve) { const resolve = dialogResolve; dialogResolve = null; resolve(value); }
+    }
+    function showDialog({ title, message, input = false, placeholder = "", okText = "تأیید", cancelText = "لغو" }) {
+      return new Promise(resolve => {
+        dialogResolve = resolve;
+        dialogInputMode = input;
+        document.getElementById("dialogTitle").textContent = title;
+        document.getElementById("dialogMessage").textContent = message || "";
+        const inputEl = document.getElementById("dialogInput");
+        inputEl.style.display = input ? "" : "none";
+        inputEl.value = "";
+        inputEl.placeholder = placeholder;
+        inputEl.onkeydown = event => { if (event.key === "Enter") document.getElementById("dialogOk").click(); };
+        document.getElementById("dialogOk").textContent = okText;
+        document.getElementById("dialogCancel").textContent = cancelText;
+        document.getElementById("dialogModal").classList.add("open");
+        document.getElementById("dialogOk").onclick = () => closeDialog(input ? inputEl.value.trim() : true);
+        document.getElementById("dialogCancel").onclick = () => closeDialog(input ? null : false);
+        if (input) inputEl.focus();
+      });
     }
     function activeProfile() {
       return state.profiles.find(p => p.id === state.activeProfileId) || state.profiles[0];
@@ -1420,6 +1463,12 @@
       });
       return shuffle(questions);
     }
+    function sampleLessonQuiz(questions) {
+      // The lesson quiz is advertised as 15 questions: 5 of each type.
+      const byType = { choice: [], fill: [], short: [] };
+      questions.forEach(q => { if (byType[q.type]) byType[q.type].push(q); });
+      return shuffle(["choice", "fill", "short"].flatMap(type => shuffle(byType[type]).slice(0, 5)));
+    }
     function makeCheckpointQuiz(subject, completedUnitIds, checkpointNumber) {
       const units = completedUnitIds.map(id => subjects[subject].units.find(unit => unit.id === id));
       const lessonPoints = units.map(unit => ({ unit, points:unit.points.map(item => ({...item, source:unit.title})) }));
@@ -1473,7 +1522,7 @@
     const REVIEW_INTERVALS = [1, 3, 7];
     function reviewDueDate(days) {
       const d = new Date(); d.setDate(d.getDate() + days);
-      return d.toISOString().slice(0, 10);
+      return dateKey(d);
     }
     function dueReviewItems(profile) {
       const today = new Date().toISOString().slice(0, 10);
@@ -1554,7 +1603,6 @@
       clearInterval(quiz.timerId);
       const finishedQuiz = quiz;
       const profile = activeProfile();
-      logDaily(profile, { questions:finishedQuiz.questions.length, correct, unknown:finishedQuiz.questions.filter(q => q.unknown).length, subject:finishedQuiz.subject });
       finishedQuiz.questions.forEach(q => { q.correct = q.selected === q.correctIndex; q.revealed = true; });
       const correct = finishedQuiz.questions.filter(q => q.correct).length;
       const score = Math.round(correct / finishedQuiz.questions.length * 100);
@@ -1598,6 +1646,7 @@
       const finishedQuiz = quiz;
       const profile = activeProfile();
       if (finishedQuiz.kind === "review") {
+        logDaily(profile, { questions:finishedQuiz.questions.length, correct, unknown:finishedQuiz.questions.filter(q => q.unknown).length, subject:finishedQuiz.subject });
         finishedQuiz.questions.forEach(q => {
           const idx = profile.review.findIndex(r => r.subject === q.reviewSubject && r.unitTitle === q.unitTitle && r.pointTitle === q.pointTitle);
           if (idx < 0) return;
@@ -1630,6 +1679,7 @@
       }));
       const attempt = { id:freshProfile("").id, kind:isCheckpoint ? "checkpoint" : "lesson", subject:finishedQuiz.subject, unitId:finishedQuiz.unit.id, unitTitle:finishedQuiz.unit.title, score, correct, total:finishedQuiz.questions.length, responses, date:new Date().toISOString() };
       if (isCheckpoint) attempt.checkpointNumber = finishedQuiz.checkpointNumber;
+      logDaily(profile, { questions:finishedQuiz.questions.length, correct, unknown:finishedQuiz.questions.filter(q => q.unknown).length, subject:finishedQuiz.subject });
       profile.attempts.push(attempt);
       const completedUnits = profile.completedUnits[finishedQuiz.subject];
       const addedCompletion = !isCheckpoint && !completedUnits.includes(finishedQuiz.unit.id);
@@ -1658,7 +1708,7 @@
     }
     function resumePendingCheckpoint() {
       const profile = activeProfile();
-      const subject = [state.subject,"science","arabic"].find(key => hasPendingCheckpoint(profile, key));
+      const subject = [state.subject, ...Object.keys(subjects)].find(key => hasPendingCheckpoint(profile, key));
       if (!subject) return;
       const completed = profile.completedUnits[subject];
       state.subject = subject;
@@ -1711,11 +1761,17 @@
         return;
       }
       const payload = { app:"hamrah-yadgiri-hashtom", version:BACKUP_VERSION, exportedAt:new Date().toISOString(), data:state };
+      const filename = `hamrah-hashtom-backup-${new Date().toISOString().slice(0,10)}.json`;
+      if (window.Android && typeof window.Android.saveBackup === "function") {
+        window.Android.saveBackup(filename, JSON.stringify(payload, null, 2));
+        setStatus("فایل پشتیبان در پوشهٔ دانلود گوشی ذخیره شد.");
+        return;
+      }
       const blob = new Blob([JSON.stringify(payload,null,2)], {type:"application/json"});
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `hamrah-hashtom-backup-${new Date().toISOString().slice(0,10)}.json`;
+      link.download = filename;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       setStatus("فایل پشتیبان دانلود شد.");
@@ -1726,7 +1782,7 @@
         const parsed = JSON.parse(await file.text());
         if (parsed.app !== "hamrah-yadgiri-hashtom" || parsed.version !== BACKUP_VERSION) throw new Error("این فایل، پشتیبان معتبر این برنامه نیست.");
         const restored = validateState(parsed.data);
-        if (!window.confirm("با بازیابی، داده‌های فعلی این مرورگر با اطلاعات فایل پشتیبان جایگزین می‌شوند. ادامه می‌دهید؟")) return;
+        if (!await showDialog({ title:"بازیابی پشتیبان", message:"با بازیابی، داده‌های فعلی این مرورگر با اطلاعات فایل پشتیبان جایگزین می‌شوند. ادامه می‌دهید؟", okText:"بازیابی" })) return;
         state = restored;
         storageBlocked = false;
         storageWarning = "";
@@ -1741,7 +1797,7 @@
         document.getElementById("restoreInput").value = "";
       }
     }
-    function handleAction(action) {
+    async function handleAction(action) {
       if (action === "start-quiz") {
         const unitIndex = currentSubject().units.findIndex(unit => unit.id === state.unitId);
         if (!isUnitUnlocked(state.subject, unitIndex)) {
@@ -1749,7 +1805,7 @@
           return;
         }
         const unit = currentUnit();
-        quiz = { kind:"lesson", subject:state.subject, unit, questions:makeQuiz(unit), index:0 };
+        quiz = { kind:"lesson", subject:state.subject, unit, questions:sampleLessonQuiz(makeQuiz(unit)), index:0 };
         currentView = "quiz";
         render();
       } else if (action === "exam-next" && quiz && quiz.kind === "exam") {
@@ -1758,9 +1814,9 @@
         if (quiz.index > 0) { quiz.index -= 1; renderExamQuiz(); }
       } else if (action === "exam-finish" && quiz && quiz.kind === "exam") {
         const unanswered = quiz.questions.filter(q => !Number.isInteger(q.selected)).length;
-        if (!unanswered || window.confirm(`${unanswered} سؤال بی‌پاسخ مانده است؛ آزمون تمام شود؟`)) finishExamQuiz();
+        if (!unanswered || await showDialog({ title:"پایان آزمون", message:`${unanswered} سؤال بی‌پاسخ مانده است؛ آزمون تمام شود؟`, okText:"پایان آزمون" })) finishExamQuiz();
       } else if (action === "exit-quiz") {
-        if (window.confirm("آزمون ناتمام است و نتیجه‌ای ثبت نمی‌شود. به درس برگردید؟")) { if (quiz && quiz.timerId) clearInterval(quiz.timerId); quiz = null; currentView = "lesson"; render(); }
+        if (await showDialog({ title:"لغو آزمون", message:"آزمون ناتمام است و نتیجه‌ای ثبت نمی‌شود. به درس برگردید؟", okText:"بازگشت به درس" })) { if (quiz && quiz.timerId) clearInterval(quiz.timerId); quiz = null; currentView = "lesson"; render(); }
       } else if (action === "unknown-answer" && quiz && quiz.kind !== "exam") {
         const q = quiz.questions[quiz.index];
         if (q.revealed) return;
@@ -1828,13 +1884,19 @@
       } else if (action === "copy-parent-report") {
         const text = window.__parentReportText || document.querySelector("[data-action='copy-parent-report']")?.dataset.report || "";
         const done = () => { const s = document.getElementById("parentStatus"); if (s) s.textContent = "گزارش کپی شد؛ می‌توانید آن را در پیام‌رسان بچسبانید و بفرستید."; };
-        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(done);
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => { const s = document.getElementById("parentStatus"); if (s) s.textContent = "کپی انجام نشد؛ متن گزارش را با دست انتخاب و کپی کنید."; });
         else done();
       } else if (action === "email-parent-report") {
         const text = window.__parentReportText || "";
         const profile = activeProfile();
-        const subject = encodeURIComponent(`گزارش روزانهٔ ${profile.name} — ${todayKey()}`);
-        window.location.href = `mailto:mehdivakili0@gmail.com?subject=${subject}&body=${encodeURIComponent(text)}`;
+        const subject = `گزارش روزانهٔ ${profile.name} — ${todayKey()}`;
+        if (window.Android && typeof window.Android.sendMail === "function") {
+          window.Android.sendMail(subject, text);
+        } else {
+          const a = document.createElement("a");
+          a.href = `mailto:mehdivakili0@gmail.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`;
+          a.click();
+        }
         const s = document.getElementById("parentStatus"); if (s) s.textContent = "برنامهٔ ایمیل گوشی باز شد؛ گزارش آمادهٔ ارسال است.";
       } else if (action === "back-to-lesson") { currentView = "lesson"; render(); }
       else if (action === "continue-checkpoint") {
@@ -1864,8 +1926,9 @@
       else if (action === "close-report") document.getElementById("reportModal").classList.remove("open");
       else if (action === "print-report") {
         document.body.classList.add("printing-report");
-        window.print();
-        window.setTimeout(() => document.body.classList.remove("printing-report"), 500);
+        if (window.Android && typeof window.Android.printReport === "function") window.Android.printReport();
+        else window.print();
+        window.setTimeout(() => document.body.classList.remove("printing-report"), 1500);
       }
     }
 
@@ -1949,7 +2012,7 @@
       if (document.hidden || !state) return;
       const profile = activeProfile();
       logDaily(profile, { seconds:30 });
-      saveState();
+      saveState(true);
     }, 30000);
     document.getElementById("unitSearch").addEventListener("input", event => {
       const q = event.target.value.trim();
@@ -1976,8 +2039,8 @@
       saveState();
       render();
     });
-    document.getElementById("addProfileBtn").addEventListener("click", () => {
-      const name = window.prompt("نام دانش‌آموز را وارد کنید:")?.trim();
+    document.getElementById("addProfileBtn").addEventListener("click", async () => {
+      const name = await showDialog({ title:"پروفایل جدید", message:"نام دانش‌آموز را وارد کنید:", input:true, placeholder:"مثلاً سارا", okText:"ساختن پروفایل" });
       if (!name) return;
       if (state.profiles.some(p => p.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
         setStatus("پروفایلی با این نام وجود دارد؛ نام دیگری انتخاب کنید.", true);
@@ -1995,6 +2058,9 @@
     document.getElementById("restoreInput").addEventListener("change", event => restoreBackup(event.target.files[0]));
     document.getElementById("reportModal").addEventListener("click", event => {
       if (event.target.id === "reportModal") document.getElementById("reportModal").classList.remove("open");
+    });
+    document.getElementById("dialogModal").addEventListener("click", event => {
+      if (event.target.id === "dialogModal") closeDialog(dialogInputMode ? null : false);
     });
     window.addEventListener("afterprint", () => document.body.classList.remove("printing-report"));
     render();
